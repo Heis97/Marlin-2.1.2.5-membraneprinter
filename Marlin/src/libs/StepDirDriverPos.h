@@ -69,14 +69,22 @@ class StepDirDriverPos {
 
     void  tool_recognise();
 
-    // Fabion: какие моторы ведёт кольцевой буфер вместо Z и E.
-    // Z1..Z3 = моторы 2..4, E1..E3 = моторы 5..7. M588 K<z> L<e>
-    void  set_ring_axes(int z_axis, int e_axis);
+    // Мембранный принтер: кольцевой буфер ведёт несколько Z и несколько E одним кадром.
+    // M588 K<маска Z> L<маска E> (бит n = мотор n, только из Z_MOTORS_MASK / E_MOTORS_MASK).
+    // Кадр несёт Z и E «ведущего» мотора (младший бит маски); остальные моторы маски идут
+    // с тем же приращением и со своим сдвигом, запомненным при задании маски (ring_off).
+    void  set_ring_axes(int z_mask, int e_mask);
     bool  is_ring_axis(byte num);
-    volatile byte ring_z_axis = 2;
-    volatile byte ring_e_axis = 7;
+    bool  is_z_motor(byte num);
+    bool  is_e_motor(byte num);
+    void  stop_ring_z();
+    volatile byte ring_z_mask = 0;
+    volatile byte ring_e_mask = 0;
+    volatile byte ring_z_axis = 2;       // ведущий мотор Z (для совместимости и телеметрии)
+    volatile byte ring_e_axis = 5;       // ведущий мотор E
+    volatile long ring_off[AXIS_NUM]{};  // сдвиг мотора относительно ведущего, шаги
 
-    // Fabion: базирование всех осей (M589 X): сначала Z1..Z3, затем X,Y
+    // Базирование всех осей (M589 X): сначала Z, затем моторы 0 и 1
     void  home_all_cartesian(float div_vel);
     void  home_seq_handler();
     volatile int home_seq_stage = 0;

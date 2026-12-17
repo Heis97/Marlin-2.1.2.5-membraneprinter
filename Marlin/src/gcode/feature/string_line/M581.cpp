@@ -2,7 +2,7 @@
 #include "../../gcode.h"
 #include "../../../module/planner.h"
 #include "../../../module/string_periphery.h"
-
+#define BED_OUT_PIN PA1
 
 void GcodeSuite::M581() {
 
@@ -16,6 +16,7 @@ void GcodeSuite::M581() {
     if(parser.intval('I')==2)  hal.set_pwm_duty(pin_t(FAN2_PIN), parser.intval('A'));
     if(parser.intval('I')==3)  hal.set_pwm_duty(pin_t(FAN3_PIN), parser.intval('A'));
     if(parser.intval('I')==4)  hal.set_pwm_duty(pin_t(FAN4_PIN), parser.intval('A'));
+    if(parser.intval('I')==5)  hal.set_pwm_duty(pin_t(BED_OUT_PIN), parser.intval('A'));
     if(parser.intval('I')==6)  hal.set_pwm_duty(pin_t(FAN5_PIN), parser.intval('A'));
 
     if(parser.intval('I')==7)  hal.set_pwm_duty(pin_t(LASER_POWER_PIN), parser.intval('A'));

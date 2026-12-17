@@ -1422,6 +1422,15 @@ uint8_t release_counter[5] = {0,0,0,0,0};
 float integr_part = 0;
 int cur_send = 0;
 int speed_string_count = 0;
+// байт → две шестнадцатеричные цифры (маски моторов в телеметрии)
+static String hex2(byte v)
+{
+    const char* d = "0123456789ABCDEF";
+    String r = "";
+    r += d[(v >> 4) & 0xF];
+    r += d[v & 0xF];
+    return r;
+}
 String StringPeriphery::state_cur()
 {
     //long steps = (long)motors.readSteps()[0];
@@ -1444,7 +1453,8 @@ String StringPeriphery::state_cur()
     int move_steppers = 0;
     int move_kinem = 0;
     if(motors._steps[0]!=0 ||motors._steps[1]!=0 ||motors._steps[2]!=0 || motors._steps[3]!=0 ||motors._steps[4]!=0 ||motors._steps[5]!=0 ||motors._steps[6]!=0 ||motors._steps[7]!=0) move_steppers = 1;
-    if(motors._steps[0]!=0 ||motors._steps[1]!=0 ||motors._steps[motors.ring_z_axis]!=0 || motors._steps[motors.ring_e_axis]!=0) move_kinem = 1;
+    if(motors._steps[0]!=0 ||motors._steps[1]!=0) move_kinem = 1;
+    for(byte i=2; i<8; i++) if(((motors.ring_z_mask | motors.ring_e_mask)>>i & 1) && motors._steps[i]!=0) move_kinem = 1;
 
 
     #if NUM_BOARD == 1
@@ -1474,7 +1484,7 @@ String StringPeriphery::state_cur()
         String(motors.delta_tcp_serach_x)+String(motors.delta_tcp_serach_y)+String(motors.delta_tcp_serach_z)+delim+                           //9            //10
         String(motors._tool_recognise_val[0])+String(motors._tool_recognise_val[1])+String(motors._tool_recognise_val[2])+String(motors._tool_recognise_val[3])+ String(motors._tool_recognise_val[4])+String(motors._tool_recognise_val[5])+String(motors._tool_recognise_val[6])+String(motors._tool_recognise_val[7])+delim+                           //10  
         String(motors.software_endstop_en[0])+String(motors.software_endstop_en[1])+String(motors.software_endstop_en[2])+String(motors.software_endstop_en[3])+ String(motors.software_endstop_en[4])+String(motors.software_endstop_en[5])+String(motors.software_endstop_en[6])+String(motors.software_endstop_en[7])+delim+//10       //11
-        String((int)motors.ring_z_axis)+String((int)motors.ring_e_axis)+String(motors.home_seq_stage)+delim;//13 Fabion: активные Z,E и стадия базирования
+        hex2(motors.ring_z_mask)+hex2(motors.ring_e_mask)+String(motors.home_seq_stage)+delim;//13 маски Z и E буфера (hex) и стадия базирования
     }
     else if(cur_send==1)
     {

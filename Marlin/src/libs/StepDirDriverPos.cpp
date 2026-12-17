@@ -99,8 +99,8 @@ StepDirDriverPos::StepDirDriverPos (int* pinStep, int* pinDir, int* pinEn, int* 
   }
 
   vibro_ampl[E0_AXIS] = 30;
-  // E1..E3 (моторы 5..7) спят, пока не нужны
-  sleep(5); sleep(6); sleep(7);
+  // моторы поршней (E_MOTORS_MASK) спят, пока не нужны
+  for(byte i=0; i<AXIS_NUM; i++) if(E_MOTORS_MASK>>i & 1) sleep(i);
   pin_stop_delta_calibr = E0_DIAG_PIN;
 
   for(int i=0; i<SERVO_NUM;i++)
@@ -224,8 +224,12 @@ void  StepDirDriverPos::ring_buf_control()
   
     gotopos(ring_buf_x[ring_buf_cur], X_AXIS );
     gotopos(ring_buf_y[ring_buf_cur], Y_AXIS );
-    gotopos(ring_buf_z[ring_buf_cur], ring_z_axis );
-    gotopos(ring_buf_e[ring_buf_cur], ring_e_axis );
+    // все Z и все E маски: значение кадра — для ведущего мотора, остальным — со своим сдвигом
+    for(byte i=0; i<AXIS_NUM; i++)
+    {
+      if(ring_z_mask>>i & 1) gotopos(ring_buf_z[ring_buf_cur] + ring_off[i], i);
+      if(ring_e_mask>>i & 1) gotopos(ring_buf_e[ring_buf_cur] + ring_off[i], i);
+    }
 
 
     long cur_time = ring_buf_time[ring_buf_cur];
@@ -258,8 +262,8 @@ void  StepDirDriverPos::ring_buf_control()
 
     if(cur_z!=0) 
     {
-      setDiv(abs((float)cur_time/(float)cur_z) , ring_z_axis);
-      //_dividerCount[Z_AXIS] = _divider[Z_AXIS];
+      float dz = abs((float)cur_time/(float)cur_z);
+      for(byte i=0; i<AXIS_NUM; i++) if(ring_z_mask>>i & 1) setDiv(dz, i);
     }
     
 //---------------------------------------------------------------
@@ -268,8 +272,8 @@ void  StepDirDriverPos::ring_buf_control()
     prev_e = abs_e;
     if(cur_e!=0) 
     {
-      setDiv(abs((float)cur_time/(float)cur_e) , ring_e_axis);
-     // _dividerCount[E_AXIS] = _divider[E_AXIS];
+      float de = abs((float)cur_time/(float)cur_e);
+      for(byte i=0; i<AXIS_NUM; i++) if(ring_e_mask>>i & 1) setDiv(de, i);
     }
     
 
@@ -324,7 +328,9 @@ void  StepDirDriverPos::control() {
     }
 
 
-    if(ring_buf_counter==ring_buf_end && _steps[0] == 0 && _steps[1] == 0 && _steps[ring_z_axis] == 0 && _steps[ring_e_axis] == 0)
+    bool ring_moving = _steps[0] != 0 || _steps[1] != 0;
+    for(byte i=2; i<AXIS_NUM; i++) if(((ring_z_mask | ring_e_mask)>>i & 1) && _steps[i] != 0) ring_moving = true;
+    if(ring_buf_counter==ring_buf_end && !ring_moving)
     {
 
       _programm_done = 1;
@@ -388,7 +394,7 @@ void  StepDirDriverPos::step(long steps, byte num) {
     return;
   }
   
-  if(num>=5) WRITE(_pinEn[num], LOW);   // E1..E3 будятся при движении
+  if(is_e_motor(num)) WRITE(_pinEn[num], LOW);   // поршни будятся при движении
 
 
   if ( SIGN(steps)*motor_dir[num] < 0 )//*motor_dir[num]
@@ -720,7 +726,7 @@ void StepDirDriverPos::home_handler(byte _num)
         {
           step(0L,X_AXIS);
           step(0L,Y_AXIS);
-          step(0L,ring_z_axis);
+          stop_ring_z();
           delta_tcp_serach_x = 2;
           ring_buf_en = false;
         }
@@ -738,7 +744,7 @@ void StepDirDriverPos::home_handler(byte _num)
         {
           step(0L,X_AXIS);
           step(0L,Y_AXIS);
-          step(0L,ring_z_axis);
+          stop_ring_z();
           delta_tcp_serach_y = 2;
           ring_buf_en = false;
         }
@@ -750,13 +756,12 @@ void StepDirDriverPos::home_handler(byte _num)
   {
     if(_num==0)
     {
-      //int end_val = READ(LASER_END2_PIN);
-      //_laser_end_val[1] = end_val;
-        if(_laser_end_val[1]==0)
+      // мембранный принтер: луч вдоль X, высоту сопла ловит лазер LASER_Z_INDEX
+        if(_laser_end_val[LASER_Z_INDEX]==0)
         {
           step(0L,X_AXIS);
           step(0L,Y_AXIS);
-          step(0L,ring_z_axis);
+          stop_ring_z();
           delta_tcp_serach_z = 2;
           ring_buf_en = false;
         }
@@ -799,40 +804,71 @@ void  StepDirDriverPos::tool_recognise()
     if(PIN_OK(::_tool_recognise_pin[i])) _tool_recognise_val[i] = READ(::_tool_recognise_pin[i]);
 }
 
-//---------------------------- Fabion: активные Z/E кольцевого буфера
+//---------------------------- Мембранный принтер: Z и E кольцевого буфера по маскам
+bool StepDirDriverPos::is_z_motor(byte num) { return (Z_MOTORS_MASK >> num) & 1; }
+bool StepDirDriverPos::is_e_motor(byte num) { return (E_MOTORS_MASK >> num) & 1; }
+
 bool StepDirDriverPos::is_ring_axis(byte num)
 {
-  return num==X_AXIS || num==Y_AXIS || num==ring_z_axis || num==ring_e_axis;
+  return num==X_AXIS || num==Y_AXIS || ((ring_z_mask | ring_e_mask) >> num & 1);
 }
 
-void StepDirDriverPos::set_ring_axes(int z_axis, int e_axis)
+void StepDirDriverPos::stop_ring_z()
 {
-  if(ring_buf_en) return;                 // во время программы не переключаем
-  if(z_axis<2 || z_axis>4) return;        // Z1..Z3 = моторы 2..4
-  if(e_axis<5 || e_axis>7) return;        // E1..E3 = моторы 5..7
-  ring_z_axis = (byte)z_axis;
-  ring_e_axis = (byte)e_axis;
-  // буфер считает приращения от прошлого кадра — начинаем с текущего положения новых осей
+  for(byte i=0; i<AXIS_NUM; i++) if(ring_z_mask>>i & 1) step(0L,i);
+}
+
+static byte lowest_bit(byte m)
+{
+  for(byte i=0; i<8; i++) if(m>>i & 1) return i;
+  return 255;
+}
+
+void StepDirDriverPos::set_ring_axes(int z_mask, int e_mask)
+{
+  if(ring_buf_en) return;                         // во время программы не переключаем
+  byte zm = (byte)(z_mask & Z_MOTORS_MASK);       // чужие биты отбрасываем
+  byte em = (byte)(e_mask & E_MOTORS_MASK);
+  ring_z_mask = zm;
+  ring_e_mask = em;
+  byte zl = lowest_bit(zm);
+  byte el = lowest_bit(em);
+  if(zl != 255) ring_z_axis = zl;
+  if(el != 255) ring_e_axis = el;
+  // сдвиги относительно ведущего: моторы маски сохраняют взаимное положение
+  for(byte i=0; i<AXIS_NUM; i++)
+  {
+    ring_off[i] = 0;
+    if(zm>>i & 1) ring_off[i] = _pos[i] - _pos[ring_z_axis];
+    if(em>>i & 1) ring_off[i] = _pos[i] - _pos[ring_e_axis];
+  }
+  // буфер считает приращения от прошлого кадра — начинаем с текущего положения ведущих
   prev_z = _pos[ring_z_axis];
   prev_e = _pos[ring_e_axis];
 }
 
-//---------------------------- Fabion: базирование всех осей
+//---------------------------- базирование всех осей: сначала Z, затем моторы 0 и 1
 void StepDirDriverPos::home_all_cartesian(float div_vel)
 {
   step(0L,X_AXIS); step(0L,Y_AXIS);
-  for(byte i=2; i<=4; i++) { setDiv(div_vel,i); home_axis(i); }
-  home_seq_stage = 1;                     // ждём Z1..Z3
+  for(byte i=0; i<AXIS_NUM; i++) if(is_z_motor(i)) { setDiv(div_vel,i); home_axis(i); }
+  home_seq_stage = 1;                     // ждём все Z
 }
 
 void StepDirDriverPos::home_seq_handler()
 {
-  if(home_seq_stage==1 && !_homing_need[2] && !_homing_need[3] && !_homing_need[4])
+  if(home_seq_stage==1)
   {
-    setDiv(_divider[2],X_AXIS); setDiv(_divider[2],Y_AXIS);
+    for(byte i=0; i<AXIS_NUM; i++) if(is_z_motor(i) && _homing_need[i]) return;
+    #ifdef HOME_XY_AFTER_Z
+    byte zl = lowest_bit(Z_MOTORS_MASK);
+    if(zl != 255) { setDiv(_divider[zl],X_AXIS); setDiv(_divider[zl],Y_AXIS); }
     home_axis(X_AXIS);
     home_axis(Y_AXIS);
     home_seq_stage = 2;
+    #else
+    home_seq_stage = 0;
+    #endif
   }
   else if(home_seq_stage==2 && !_homing_need[X_AXIS] && !_homing_need[Y_AXIS])
   {
@@ -928,15 +964,15 @@ void StepDirDriverPos::idle()
   home_handler();
 
   #ifdef KINEMATIK
-  // E1..E3: мотор поршня отключается после простоя
-  if(_steps[5]==0 && _steps[6]==0 && _steps[7]==0)
+  // моторы поршней отключаются после простоя
+  bool e_idle = true;
+  for(byte i=0; i<AXIS_NUM; i++) if(is_e_motor(i) && _steps[i]!=0) e_idle = false;
+  if(e_idle)
   {
     counter_rest_e++;
     if(counter_rest_e>counter_rest_e_max &&e_en )
     {
-        WRITE(_pinEn[5],1);
-        WRITE(_pinEn[6],1);
-        WRITE(_pinEn[7],1);
+        for(byte i=0; i<AXIS_NUM; i++) if(is_e_motor(i)) WRITE(_pinEn[i],1);
         e_en = false;
     }
     
