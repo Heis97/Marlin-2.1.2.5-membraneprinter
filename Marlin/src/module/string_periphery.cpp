@@ -2,6 +2,17 @@
 #include "string_periphery.h"
 #include "temperature.h"
 
+#if ENABLED(MEMBRANE_PRINTER) && NUM_BOARD == 2
+// Реле насосов/клапанов — в «выключено» как можно раньше, ещё до setup() (статический конструктор):
+// пока вход висит в воздухе (особенно PB8/PB9 с подтяжками EEPROM), в режиме H реле могли бы включиться.
+static struct RelayEarlyOff {
+  RelayEarlyOff() {
+    const int p[4] = { RELAY_0_PIN, RELAY_1_PIN, RELAY_2_PIN, RELAY_3_PIN };
+    for (int i = 0; i < 4; i++) if (p[i] >= 0) { pinMode(p[i], OUTPUT); digitalWrite(p[i], !RELAY_ON_LEVEL); }
+  }
+} relay_early_off;
+#endif
+
 //#define ETHERNET_TCP
 
 #define I2C_REC_LEN 25
