@@ -1165,6 +1165,11 @@ void StepDirDriverPos::idle()
     }
   }
 
+  #endif
+
+  // Концевики шприцев: у Фабиона головки только на плате 1, у мембранного принтера — на обеих
+  // (плата 2 — головки 1–3). Раньше чтение было внутри «#if NUM_BOARD == 1», и на плате L значения не менялись.
+  #if NUM_BOARD == 1 || ENABLED(MEMBRANE_PRINTER)
   if(PIN_OK(SYR_END1_PIN))
   {
     _syr_end_val[0] = READ(SYR_END1_PIN);
