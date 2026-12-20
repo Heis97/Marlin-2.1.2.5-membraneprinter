@@ -28,7 +28,7 @@ void GcodeSuite::M589() {
         #endif
         for(int i=0; i<8;i++)
         {
-            motors._steps[i] = 0;
+            motors.step(0L, (byte)i);   // Fabion: через step(0) — заодно прерывается базирование/захват
         }
     }
 
@@ -40,6 +40,22 @@ void GcodeSuite::M589() {
     if (parser.seen('B')) 
     {
         motors.delta_tcp_serach_y = parser.intval('B');
+    }
+    // Fabion: M589 F<мс> — фильтр лазеров при поиске сопла (0 — без фильтра)
+    if (parser.seen('F'))
+    {
+        int f = parser.intval('F');
+        motors.laser_filter_ms = f < 0 ? 0 : (f > 1000 ? 1000 : f);
+    }
+    // Fabion: M589 J<0|1> — уровень концевика штока шприца (SYR_END) при срабатывании
+    if (parser.seen('J'))
+    {
+        motors.syr_end_trig_level = parser.intval('J') ? 1 : 0;
+    }
+    // Fabion: M589 L<0|1> — уровень датчика лазера при перекрытом луче
+    if (parser.seen('L'))
+    {
+        motors.laser_blocked_level = parser.intval('L') ? 1 : 0;
     }
     if (parser.seen('C')) 
     {

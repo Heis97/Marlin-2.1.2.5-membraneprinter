@@ -20,6 +20,9 @@ void GcodeSuite::M581() {
     if(parser.intval('I')==6)  hal.set_pwm_duty(pin_t(FAN5_PIN), parser.intval('A'));
 
     if(parser.intval('I')==7)  hal.set_pwm_duty(pin_t(LASER_POWER_PIN), parser.intval('A'));
+    // мембранный принтер, плата 2: скорость вентиляторов (синий провод PWM, 25 кГц), A0..255; I8 — оба вентилятора
+    if(parser.intval('I')==8 && PIN_OK(FAN_PWM1_PIN))  hal.set_pwm_duty(pin_t(FAN_PWM1_PIN), parser.intval('A'));
+    if(parser.intval('I')==9 && PIN_OK(FAN_PWM2_PIN))  hal.set_pwm_duty(pin_t(FAN_PWM2_PIN), parser.intval('A'));
   } 
 
   

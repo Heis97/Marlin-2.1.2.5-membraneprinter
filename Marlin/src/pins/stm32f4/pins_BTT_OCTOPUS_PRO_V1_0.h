@@ -56,7 +56,17 @@
 #define RELAY_2_PIN  PB0
 #define RELAY_3_PIN  PB11
 
-#if NUM_BOARD == 2
+#if NUM_BOARD == 2 && ENABLED(MEMBRANE_PRINTER)
+// мембранный принтер, плата 2: модуль реле (насосы, клапаны) — входы IN1..IN4.
+// Модуль в режиме L (включение низким уровнем): при загрузке пины в «1»/подтянуты — реле выключены.
+#undef RELAY_1_PIN
+#undef RELAY_2_PIN
+#undef RELAY_3_PIN
+#define RELAY_0_PIN  PB6    // реле 1 — разъём BLTouch (сигнал серво)
+#define RELAY_1_PIN  PB7    // реле 2 — разъём BLTouch (сигнал датчика)
+#define RELAY_2_PIN  PB8    // реле 3 — разъём I2C (SCL)
+#define RELAY_3_PIN  PB9    // реле 4 — разъём I2C (SDA)
+#elif NUM_BOARD == 2
 #define RELAY_0_PIN  PA9
 #else
 #define RELAY_0_PIN  PA8

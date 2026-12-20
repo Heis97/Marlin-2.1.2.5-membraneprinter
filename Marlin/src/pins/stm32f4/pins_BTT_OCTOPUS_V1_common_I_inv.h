@@ -40,17 +40,43 @@
 #define I2C_SDA_PIN                       -1
 
 //----------------------------------------------------------------------------
-// Fabion (одна плата, NUM_BOARD 1). Пины пока не назначены: -1 = не подключено.
+// Мембранный принтер (обе платы одинаково, см. схему). Разъёмы адаптера идут шлейфом
+// на EXP платы «перевёрнуто»: контакт k разъёма = контакт 11−k EXP (5 В ↔ 10, GND ↔ 9).
 // Прошивка проверяет каждый пин на -1 и тогда к нему не обращается.
 //----------------------------------------------------------------------------
-// Сервоприводы захвата шприцов (M577 I0..I2)
-#define SERVO_C1_PIN                       PA4
-#define SERVO_C2_PIN                       -1
-#define SERVO_C3_PIN                       -1
+// Разъём servos → EXP2: сервоприводы захвата шприцов (M577 I0..I2) и концевики захвата (шток)
+#define SERVO_C1_PIN                       PA6   // servo1   — разъём 10 = EXP2-1
+#define SERVO_C2_PIN                       PA5   // servo2   — разъём 9  = EXP2-2
+#define SERVO_C3_PIN                       PB1   // servo3   — разъём 8  = EXP2-3
+
+#define SYR_END1_PIN                       PA4   // end_syr1 — разъём 7  = EXP2-4
+#define SYR_END2_PIN                       PB2   // end_syr2 — разъём 6  = EXP2-5
+#define SYR_END3_PIN                       PA7   // end_syr3 — разъём 5  = EXP2-6
+// разъём 4 = EXP2-7 (PC15) — свободен; разъём 3 = EXP2-8 (RESET) — не подключать
+
+// Серво прижима поворотного стола (плата 2): сигнал с Octopus, питание — отдельный BEC 6 В
+#if NUM_BOARD == 2
+  #define SERVO_C4_PIN                     PA9   // прижим стола 1 — разъём TFT, TX
+  #define SERVO_C5_PIN                     PA10  // прижим стола 2 — разъём TFT, RX
+  // ШИМ скорости вентиляторов (провод PWM обоих вентиляторов вместе), 25 кГц — разъём RGB, PB10 (TIM2_CH3)
+  #define FAN_PWM1_PIN                     PB10
+  #define FAN_PWM2_PIN                     -1
+#else
+  #define SERVO_C4_PIN                     -1
+  #define SERVO_C5_PIN                     -1
+  #define FAN_PWM1_PIN                     -1
+  #define FAN_PWM2_PIN                     -1
+#endif
 
 // Лазерная система калибровки сопла: 2 входа (0 = луч перекрыт)
-#define LASER_END1_PIN                     PB8
-#define LASER_END2_PIN                     PB9
+#if ENABLED(MEMBRANE_PRINTER)
+  // мембранный принтер, плата 1 (R): разъём BLTouch — там же 5 В и GND для платы лазеров
+  #define LASER_END1_PIN                   PB6   // out1 (канал 1, калибровка Z — LASER_Z_INDEX 0)
+  #define LASER_END2_PIN                   PB7   // out2
+#else
+  #define LASER_END1_PIN                   PB8
+  #define LASER_END2_PIN                   PB9
+#endif
 #define LASER_POWER_PIN                    -1
 
 // Датчики головок прежней машины — на Fabion не используются
@@ -76,14 +102,17 @@
 //
 // Trinamic Stallguard pins
 //
-#define X_DIAG_PIN                        PE8 // 
-#define Y_DIAG_PIN                         PE9   // 
-#define Z_DIAG_PIN                         PE7  // 
-#define I_DIAG_PIN                         PE8  // 
-#define J_DIAG_PIN                         PE8  // 
-#define K_DIAG_PIN                         PE8 // 
-#define U_DIAG_PIN                         PE8  // 
-#define E0_DIAG_PIN                         PE8  // 
+// Разъём ends → EXP1: концевики по номерам моторов. Входы с подтяжкой к 3,3 В (механика на 2 провода).
+// Плата 1 (R): 0 X, 1 Y, 2 Z гол.4, 3 E гол.4, 4 Z гол.5, 5 E гол.5, 6 Z гол.6, 7 E гол.6
+// Плата 2 (L): 0 и 1 — два мотора стола, 2 Z гол.1, 3 E гол.1, 4 Z гол.2, 5 E гол.2, 6 Z гол.3, 7 E гол.3
+#define X_DIAG_PIN                         PE8   // мотор 0 — X_end, разъём 10 = EXP1-1
+#define Y_DIAG_PIN                         PE7   // мотор 1 — Y_end, разъём 9  = EXP1-2
+#define Z_DIAG_PIN                         PE9   // мотор 2 — Z_end, разъём 8  = EXP1-3
+#define I_DIAG_PIN                         PE10  // мотор 3 — I_end, разъём 7  = EXP1-4
+#define J_DIAG_PIN                         PE12  // мотор 4 — J_end, разъём 6  = EXP1-5
+#define K_DIAG_PIN                         PE13  // мотор 5 — K_end, разъём 5  = EXP1-6
+#define U_DIAG_PIN                         PE14  // мотор 6 — U_end, разъём 4  = EXP1-7
+#define E0_DIAG_PIN                        PE15  // мотор 7 — V_end, разъём 3  = EXP1-8
 
 
 /*#define X_DIAG_PIN                        PE8  // 

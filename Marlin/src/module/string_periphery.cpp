@@ -76,11 +76,11 @@ bool pfled_state_cur[10]{false,false,false,false,false,false,false,false,false,f
 //==================== ПЕЛЬТЬЕ через IBT-2 (блок 1) ====================
 #define PELT_HEAT_PIN      PB6     // SERVO -> IBT-2 RPWM (нагрев)
 #define PELT_COOL_PIN      PB7     // PROBE -> IBT-2 LPWM (охлаждение)
-#define PELT_FAN_PIN       PE11    // PS-ON -> IN модуля реле кулера
+#define PELT_FAN_PIN       PA9   // PS-ON -> IN модуля реле кулера
 #define PELT_FAN_ON_LEVEL  1       // 1 - реле включается высоким уровнем, 0 - низким
 #define PELT_FAN_RUNON_MS  30000   // кулер работает ещё 30 с после остановки Пельтье
 #define PELT_PWM_FREQ      20000   // Гц; 10000, если мост без радиатора
-#define PELT_MAX_DUTY      90      // из 255 (~35%); с питанием от платы не выше 128
+#define PELT_MAX_DUTY      130      // из 255 (~35%); с питанием от платы не выше 128
 #define PELT_MIN_DUTY      0
 #define PELT_KP            40.0f
 #define PELT_KI            0.5f
@@ -162,10 +162,21 @@ void StringPeriphery::init()
     pinMode(FAN2_PIN,OUTPUT);
     pinMode(FAN1_PIN,OUTPUT);
 
+    #if ENABLED(MEMBRANE_PRINTER) && NUM_BOARD == 2
+    // реле насосов/клапанов при включении — выключены
+    WRITE(RELAY_0_PIN,!RELAY_ON_LEVEL);
+    WRITE(RELAY_1_PIN,!RELAY_ON_LEVEL);
+    WRITE(RELAY_2_PIN,!RELAY_ON_LEVEL);
+    WRITE(RELAY_3_PIN,!RELAY_ON_LEVEL);
+    // ШИМ вентиляторов 25 кГц (синий провод), старт — 100 %
+    if(PIN_OK(FAN_PWM1_PIN)) { hal.set_pwm_duty(pin_t(FAN_PWM1_PIN), 255); hal.set_pwm_frequency(pin_t(FAN_PWM1_PIN), 25000); }
+    if(PIN_OK(FAN_PWM2_PIN)) { hal.set_pwm_duty(pin_t(FAN_PWM2_PIN), 255); hal.set_pwm_frequency(pin_t(FAN_PWM2_PIN), 25000); }
+    #else
     WRITE(RELAY_0_PIN,0);
     WRITE(RELAY_1_PIN,0);
     WRITE(RELAY_2_PIN,0);
     WRITE(RELAY_3_PIN,0);   
+    #endif
 
     #if NUM_BOARD == 1
     WRITE(FAN1_PIN,1);
@@ -173,14 +184,16 @@ void StringPeriphery::init()
     #endif
 
 
-    #if NUM_BOARD == 2
+    #if NUM_BOARD == 2 && DISABLED(MEMBRANE_PRINTER)
     max_test1.begin(MAX31865_2WIRE,1000,4300,0);
     #else
 
     //max_test1.begin(MAX31865_2WIRE,1000,4300,0);
     #endif
     DELAY_US(100000);
-   pelt_init();
+   #if DISABLED(MEMBRANE_PRINTER)
+   pelt_init();   // Fabion: Пельтье на PB6/PB7 и кулер на PA9 — у мембранного принтера там реле и серво
+   #endif
     string_ethernet_begin_3();
 };
 
@@ -932,6 +945,7 @@ void StringPeriphery::idle()
     }
 
 
+    #if DISABLED(MEMBRANE_PRINTER)
     {
         static unsigned long pelt_time_mcs = 0;
         if (cur_time_mc - pelt_time_mcs > 100000UL)          // 10 раз в секунду
@@ -953,7 +967,8 @@ void StringPeriphery::idle()
            // pelt_manage(pelt_t, 5.0f, 0.1f); 
         }
     }
-    #if NUM_BOARD == 2
+    #endif
+    #if NUM_BOARD == 2 && DISABLED(MEMBRANE_PRINTER)
     if(dt_temp>period_manage_mcs  )
     {        
         //uint16_t temp_raw = max_test1.readRaw();
@@ -1330,6 +1345,9 @@ void StringPeriphery::set_reley_1(int v)
 void StringPeriphery::set_reley_i(int v, int i)
 {
     int v_set = v;
+    #if ENABLED(MEMBRANE_PRINTER) && NUM_BOARD == 2
+    v_set = v ? RELAY_ON_LEVEL : !RELAY_ON_LEVEL;
+    #endif
     switch(i)
     {
         case 0: {WRITE(RELAY_0_PIN,v_set);break;};
@@ -1457,13 +1475,16 @@ String StringPeriphery::state_cur()
     for(byte i=2; i<8; i++) if(((motors.ring_z_mask | motors.ring_e_mask)>>i & 1) && motors._steps[i]!=0) move_kinem = 1;
 
 
-    #if NUM_BOARD == 1
+    #if NUM_BOARD == 1 || ENABLED(MEMBRANE_PRINTER)
       // Fabion: флаг «ожидание температуры» для M109/M190 в шлюзе.
+      // Мембранный принтер: стол (TB PF3 + BED PA1) на плате 2 (L), флаг шлёт и она.
       // Шприц (Пельтье) — пока температура дальше 1 °C от уставки в любую сторону;
       // стол (только нагрев) — пока он холоднее уставки больше чем на 1 °C.
       {
         bool w = false;
+        #if DISABLED(MEMBRANE_PRINTER)   // у мембранного принтера Пельтье нет — ждём только стол
         if (heater_en && fabs(thermalManager.degHotend(0) - temp_dest) > 1.0f) w = true;
+        #endif
         if (thermalManager.degTargetBed() > 0 && thermalManager.degTargetBed() - thermalManager.degBed() > 1.0f) w = true;
         wait_temp_en = w ? 1 : 0;
       }
@@ -1477,8 +1498,8 @@ String StringPeriphery::state_cur()
     {
         state +=          
         String((int)motors.delta_calibr)+delim+//4     //5
-        String(motors._laser_end_val[0])+String(motors._laser_end_val[1])+delim+//5           //6           String(motors.ring_buf_en)+delim+//5           //6
-        String(motors._endstop_val[0])+String(motors._endstop_val[1])+String(motors._endstop_val[2])+String(motors._endstop_val[3])+String(motors._endstop_val[4])+String(motors._endstop_val[5])+String(motors._endstop_val[6])+String(motors._endstop_val[7])+delim+//6            //7
+        String(motors.laser_shown(0))+String(motors.laser_shown(1))+String(motors._syr_end_val[0])+String(motors._syr_end_val[1])+String(motors._syr_end_val[2])+delim+//5           //6           String(motors.ring_buf_en)+delim+//5           //6
+        String(motors._endstop_val[0])+String(motors._endstop_val[1])+String(motors._endstop_val[2])+String(motors._endstop_val[3])+String(motors._endstop_val[4])+String(motors._endstop_val[5])+String(motors._endstop_val[6])+String(motors._endstop_val[7])+String(motors._endstop_val[7])+delim+//6            //7
         String((int)(thermalManager.temp_hotend[0].celsius*100))+delim+       //7            //8
         String(motors.control_counter)+delim+      //8            //9
         String(motors.delta_tcp_serach_x)+String(motors.delta_tcp_serach_y)+String(motors.delta_tcp_serach_z)+delim+                           //9            //10

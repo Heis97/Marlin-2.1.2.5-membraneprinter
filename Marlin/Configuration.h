@@ -91,20 +91,30 @@
   #define MOTHERBOARD BOARD_BTT_OCTOPUS_PRO_V1_0
 #endif
 
-// Мембранный принтер: две платы, прошивка одна. Для платы 2 собрать с NUM_BOARD 2
-// (адрес 192.168.10.211:52100, ответ на порт ПК 50001 — см. string_periphery.cpp).
+// Мембранный принтер: две платы, прошивка одна, плата выбирается здесь.
+//   NUM_BOARD 1 — плата «R» по схеме: X каретки, Y, головки 4–6 (192.168.10.212:52000, ответ на порт ПК 50000).
+//   NUM_BOARD 2 — плата «L» по схеме: стол (два мотора), головки 1–3 (192.168.10.211:52100, ответ на порт ПК 50001).
 #define NUM_BOARD 1
+// Мембранный принтер: блока термоконтроля (MAX31865 на плате 2) нет — EXP2 занят сервоприводами
+// и концевиками захвата шприцов (PA5/PA6/PA7/PB1/PB2/PA4).
+#define MEMBRANE_PRINTER
+// Модуль реле платы 2: 0 — реле включается низким уровнем (перемычка L на модуле, так и ставить),
+// 1 — высоким (H; с 3,3 В пинов Octopus обычно не срабатывает)
+#define RELAY_ON_LEVEL 0
+#define LASER_EXT_PULLUP 1   // плата лазеров с подтяжками 3,3 кОм к 5 В: на PB6/PB7 внутренняя подтяжка выключена (0 — резисторов нет)
 
-// Кольцевой буфер есть на обеих платах: на плате 1 его «X, Y» — каретка,
-// на плате 2 — поворотный стол (моторы 0 и 1 = A и B).
+// Кольцевой буфер есть на обеих платах: на плате 1 его моторы 0 и 1 — X и Y каретки,
+// на плате 2 — два мотора стола (во время печати стоят на месте).
 #define KINEMATIK
 
 // Моторы Z и E головок на этой плате, маска: бит n = мотор n.
-// Плата 1: Z1..Z3 = моторы 2..4, E1..E3 = 5..7; плата 2: Z4..Z6 = 2..4, E4..E6 = 5..7.
-// Если проводка другая — поправить здесь и в шлюзе (settings_printer.json: head_z_motor, head_e_motor).
-#define Z_MOTORS_MASK 0x1C
-#define E_MOTORS_MASK 0xE0
-// Базирование M589 X: сначала все Z, затем моторы 0 и 1 (X, Y — на плате 1; A, B стола — на плате 2).
+// По схеме на обеих платах: 0 X, 1 Y, 2 Z, 3 I, 4 J, 5 K, 6 U, 7 V(E0) =
+//   0 X/стол, 1 Y/стол, 2 Z первой головки, 3 E первой, 4 Z второй, 5 E второй, 6 Z третьей, 7 E третьей.
+// Z — моторы 2, 4, 6 (0x54); E — моторы 3, 5, 7 (0xA8). То же в шлюзе (settings_printer.json: head_z_motor, head_e_motor).
+#define Z_MOTORS_MASK 0x54
+#define E_MOTORS_MASK 0xA8
+// Базирование M589 X: сначала все Z, затем моторы 0 и 1, каждый до своего концевика
+// (X_end и Y_end: на плате 1 — X и Y каретки, на плате 2 — концевики двух моторов стола).
 // Закомментировать, если на моторах 0/1 нет концевиков (иначе базирование не закончится).
 #define HOME_XY_AFTER_Z
 // Какой лазер останавливает поиск высоты сопла (M589 C1): 0 — LASER_END1, 1 — LASER_END2
@@ -781,7 +791,7 @@
  *
  * With this option disabled, bang-bang will be used. BED_LIMIT_SWITCHING enables hysteresis.
  */
-//#define PIDTEMPBED
+#define PIDTEMPBED
 
 #if ENABLED(PIDTEMPBED)
   //#define MIN_BED_POWER 0
@@ -892,7 +902,7 @@
  */
 
 //#define THERMAL_PROTECTION_HOTENDS // Enable thermal protection for all extruders
-#define THERMAL_PROTECTION_BED     // Enable thermal protection for the heated bed
+//#define THERMAL_PROTECTION_BED   // Fabion: отключено — стол съёмный, проверки датчика/нагрева не нужны
 #define THERMAL_PROTECTION_CHAMBER // Enable thermal protection for the heated chamber
 #define THERMAL_PROTECTION_COOLER  // Enable thermal protection for the laser cooling
 

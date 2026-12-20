@@ -65,9 +65,8 @@ void SoftSPIB::begin() {
   SET_INPUT( ETH_MISO_PIN);
   SET_OUTPUT( ETH_MOSI_PIN);
 
-  SET_OUTPUT(ARD_SCK_PIN);
-  SET_INPUT( ARD_MISO_PIN);
-  SET_OUTPUT( ARD_MOSI_PIN);
+  // Fabion: PA5/PA6/PA7 (ARD_*) здесь не трогаем — на них сервоприводы захвата.
+  // Ethernet ходит только по ETH_* (PB13/PC2/PC3).
     spiBegin();
 }
 
@@ -81,9 +80,8 @@ void SoftSPIB::end() {
   SET_INPUT( ETH_MISO_PIN);
   SET_OUTPUT( ETH_MOSI_PIN);
 
-  SET_OUTPUT(ARD_SCK_PIN);
-  SET_INPUT( ARD_MISO_PIN);
-  SET_OUTPUT( ARD_MOSI_PIN);
+  // Fabion: PA5/PA6/PA7 (ARD_*) здесь не трогаем — на них сервоприводы захвата.
+  // Ethernet ходит только по ETH_* (PB13/PC2/PC3).
 }
 
 void SoftSPIB::setBitOrder(uint8_t order) {
@@ -354,9 +352,8 @@ void SoftSPIB::spiBegin() {
   SET_INPUT( ETH_MISO_PIN);
   SET_OUTPUT( ETH_MOSI_PIN);
 
-  SET_OUTPUT(ARD_SCK_PIN);
-  SET_INPUT( ARD_MISO_PIN);
-  SET_OUTPUT( ARD_MOSI_PIN);
+  // Fabion: PA5/PA6/PA7 (ARD_*) здесь не трогаем — на них сервоприводы захвата.
+  // Ethernet ходит только по ETH_* (PB13/PC2/PC3).
 
 
   //spiInit(SPI_HALF_SPEED);

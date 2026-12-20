@@ -197,7 +197,7 @@
 #if ENABLED(HEPHESTOS2_HEATED_BED_KIT)
   #define HEATER_BED_INVERTING true
 #endif
-#define HEATER_BED_INVERTING true
+#define HEATER_BED_INVERTING false  // Octopus: PA1 → MOSFET BED OUT, HIGH = нагрев
 //
 // Heated Bed Bang-Bang options
 //

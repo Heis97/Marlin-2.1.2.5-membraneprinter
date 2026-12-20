@@ -13,23 +13,26 @@ int en_pins  [AXIS_NUM] {X_ENABLE_PIN,Y_ENABLE_PIN,Z_ENABLE_PIN,I_ENABLE_PIN,J_E
 int stop_pins[AXIS_NUM] {X_DIAG_PIN,  Y_DIAG_PIN,  Z_DIAG_PIN,  I_DIAG_PIN,  J_DIAG_PIN,  K_DIAG_PIN,  U_DIAG_PIN,  E0_DIAG_PIN  };
 
 
-int servo_pins[SERVO_NUM]{SERVO_C1_PIN ,SERVO_C2_PIN, SERVO_C3_PIN };
+int servo_pins[SERVO_NUM]{SERVO_C1_PIN ,SERVO_C2_PIN, SERVO_C3_PIN, SERVO_C4_PIN, SERVO_C5_PIN };
 
 int _tool_recognise_pin[8] {TOOL0_RECOGNISE0_PIN,  TOOL0_RECOGNISE1_PIN, TOOL0_RECOGNISE2_PIN, TOOL1_RECOGNISE0_PIN,  TOOL1_RECOGNISE1_PIN, TOOL1_RECOGNISE2_PIN,  TOOL2_RECOGNISE0_PIN,  TOOL3_RECOGNISE0_PIN };
 
-volatile long servo_counter_work[SERVO_NUM]{0,0,0};
-volatile long servo_counter_work_max[SERVO_NUM]{120,120,120};
-volatile long servo_counter_20ms[SERVO_NUM]{0,0,0};
-volatile long servo_counter_20ms_max[SERVO_NUM]{2000,2000,2000}; //20ms
-    
+volatile long servo_counter_work[SERVO_NUM]{0,0,0,0,0};
+volatile long servo_counter_work_max[SERVO_NUM]{120,120,120,0,0};
+volatile long servo_counter_20ms[SERVO_NUM]{0,0,0,0,0};
+volatile long servo_counter_20ms_max[SERVO_NUM]{2000,2000,2000,2000,2000}; //20ms
+
+
+volatile long servo_open_pos[SERVO_NUM]{115,115,115,150,150};
+volatile long servo_close_pos[SERVO_NUM]{136,136,136,150,150};   
 
 
 int _endstop_val[AXIS_NUM]{0,0,0,0,0,0,0,0 }; 
 int end_inv[AXIS_NUM]{0, 0, 0, 1, 1, 1, 1, 0 }; 
-long home_pos[AXIS_NUM]{32000,  32000,  32000,  0,  0,  0,  0,  0 }; 
+long home_pos[AXIS_NUM]{0,  0,  0,  0,  0,  0,  0,  0 }; 
 
 long software_endstop_min[AXIS_NUM]{0,  0,  0,  0,  0,  0,  0,  0 }; 
-long software_endstop_max[AXIS_NUM]{32000,  32000,  32000,  100,  100,  100,  100,  100 }; 
+long software_endstop_max[AXIS_NUM]{1000,  1000,  1000,  1000,  1000,  1000,  1000,  1000 }; 
 
 int home_dir_sdp[AXIS_NUM] {1,  1,  1,  1,  1,  1,  1,  1 };
 int motor_dir[AXIS_NUM] {1,  1,  1,  1,  1,  1,  1,  1 };
@@ -76,7 +79,7 @@ StepDirDriverPos::StepDirDriverPos (int* pinStep, int* pinDir, int* pinEn, int* 
     SET_OUTPUT(_pinDir[i]); WRITE(_pinDir[i], LOW);
     SET_OUTPUT(_pinEn[i]); WRITE(_pinDir[i], LOW);
      
-    if(PIN_OK(_pinStop[i])) SET_INPUT(_pinStop[i]);   // -1 = концевика нет
+    if(PIN_OK(_pinStop[i])) SET_INPUT_PULLUP(_pinStop[i]);   // -1 = концевика нет; подтяжка к 3,3 В — механика на 2 провода
     _steps[i] = 0;
     //_fixStop = false;
     _divider[i] = DIV_VEL_ZERO;
@@ -107,24 +110,43 @@ StepDirDriverPos::StepDirDriverPos (int* pinStep, int* pinDir, int* pinEn, int* 
   {
     if(PIN_OK(servo_pins[i])) { SET_OUTPUT(servo_pins[i]); WRITE(servo_pins[i],0); }
     servo_counter_20ms_max[i] = 2000;
-    servo_counter_work_max[i] = 120;
+    // серво прижима стола (3, 4) молчат, пока шлюз не скажет «прижать/отпустить» — без рывка при включении
+    servo_counter_work_max[i] = i < 3 ? 120 : 0;
   }
 
+  #if NUM_BOARD == 1   // лазеры только на плате 1 (у мембранного — PB6/PB7); на плате 2 PB6–PB9 — реле
+  // Мембранный принтер: на плате лазеров стоят подтяжки 3,3 кОм к её 5 В — внутреннюю подтяжку
+  // выключаем (вход 5 В-стойкий только без неё). Без внешних резисторов поставьте LASER_EXT_PULLUP 0.
+  #if ENABLED(MEMBRANE_PRINTER) && LASER_EXT_PULLUP
+    #define _LASER_IN(P) SET_INPUT(P)
+  #else
+    #define _LASER_IN(P) SET_INPUT_PULLUP(P)
+  #endif
   if(PIN_OK(LASER_END1_PIN))
   {
-    SET_INPUT_PULLUP(LASER_END1_PIN);
+    _LASER_IN(LASER_END1_PIN);
     }
   if(PIN_OK(LASER_END2_PIN))
   {
-    SET_INPUT_PULLUP(LASER_END2_PIN);
+    _LASER_IN(LASER_END2_PIN);
     }
+  #endif
   if(PIN_OK(LASER_POWER_PIN))
   {
     SET_OUTPUT(LASER_POWER_PIN);
     WRITE(LASER_POWER_PIN,1);
     }
-  _laser_end_val[0] = 1;   // 1 = луч цел (нет датчика — считаем, что цел)
-  _laser_end_val[1] = 1;
+  _laser_end_val[0] = laser_blocked_level ? 0 : 1;   // нет датчика — считаем, что луч цел
+  _laser_end_val[1] = laser_blocked_level ? 0 : 1;
+
+  // Fabion: концевики шприцев (SYR_END1..3) — вход с подтяжкой к питанию.
+  // Без датчика значение 1 (подтяжка), как у разомкнутого концевика.
+  if(PIN_OK(SYR_END1_PIN)) SET_INPUT_PULLUP(SYR_END1_PIN);
+  if(PIN_OK(SYR_END2_PIN)) SET_INPUT_PULLUP(SYR_END2_PIN);
+  if(PIN_OK(SYR_END3_PIN)) SET_INPUT_PULLUP(SYR_END3_PIN);
+  _syr_end_val[0] = 1;
+  _syr_end_val[1] = 1;
+  _syr_end_val[2] = 1;
 
   for(int i=0; i<8; i++)
   {
@@ -288,9 +310,10 @@ void  StepDirDriverPos::ring_buf_control()
 }
 
 long control_counter = 0;
-bool servo_counter_work_en[SERVO_NUM] {false,false};
+bool servo_counter_work_en[SERVO_NUM] {false,false,false,false,false};
 void  StepDirDriverPos::control_servo(byte num)
 {
+  if(!PIN_OK(servo_pins[num]) || servo_counter_work_max[num] <= 0) return;   // нет пина или серво ещё не командовали
   servo_counter_20ms[num]++;
   if(servo_counter_20ms[num]>servo_counter_20ms_max[num])
   {
@@ -371,6 +394,8 @@ void  StepDirDriverPos::control() {
   control_servo(0);
   control_servo(1);
   control_servo(2);
+  control_servo(3);
+  control_servo(4);
   
 
   /*if( control_counter%10000 ==0)
@@ -391,6 +416,21 @@ void  StepDirDriverPos::step(long steps, byte num) {
     _steps[num]= 0; 
     _vel[num] = 0;
     _vel_prev[num] = 0;
+    // Fabion: остановка прерывает базирование — вернуть мягкие концевики, иначе они остались бы выключены
+    if(_homing_need[num] || _homing_syr[num])
+    {
+      _homing_need[num] = false;
+      _homing_syr[num] = false;
+      software_endstop_en[num] = software_endstop_en_prev[num];
+    }
+    return;
+  }
+
+  // Fabion: при включённых мягких концевиках ось не двигается, пока не прошла базирование
+  // (при базировании мягкие концевики на время выключаются, поэтому само базирование не блокируется)
+  if(software_endstop_en[num]>0 && !_homed[num])
+  {
+    _steps[num] = 0;
     return;
   }
   
@@ -655,8 +695,10 @@ long int StepDirDriverPos::dist_to_steps(float dist, byte num)
 
 void StepDirDriverPos::home_axis(byte num)
 {
+  // повторный запуск во время базирования не должен затереть сохранённый флаг мягких концевиков
+  if(!_homing_need[num] && !_homing_syr[num]) software_endstop_en_prev[num] = software_endstop_en[num];
+  _homing_syr[num] = false;
   _homing_need[num] = true;
-  software_endstop_en_prev[num] = software_endstop_en[num];
   software_endstop_en[num] = 0;
   step(home_dir_sdp[num] * 10000000L,num);
 }
@@ -716,13 +758,17 @@ void StepDirDriverPos::home_handler(byte _num)
   }
 
       //_laser_end_val[0] = READ(LASER_END1_PIN);;
+  // Fabion: какой луч ищет X, а какой Y (0 — датчик LASER_END1, 1 — LASER_END2).
+  // Z ищется по лучу Y: сопло опускается на середину, найденную по Y.
+  const int LASER_BEAM_X = 1;
+  const int LASER_BEAM_Y = 0;
   if(delta_tcp_serach_x == 1)
   {
     if(_num==0)
     {
       //int end_val = READ(LASER_END1_PIN);
       //_laser_end_val[0] = end_val;
-        if(_laser_end_val[0]==0)
+        if(_laser_conf[LASER_BEAM_X])
         {
           step(0L,X_AXIS);
           step(0L,Y_AXIS);
@@ -740,7 +786,7 @@ void StepDirDriverPos::home_handler(byte _num)
     {
       //int end_val = READ(LASER_END2_PIN);
       //_laser_end_val[1] = end_val;
-        if(_laser_end_val[1]==0)
+        if(_laser_conf[LASER_BEAM_Y])
         {
           step(0L,X_AXIS);
           step(0L,Y_AXIS);
@@ -756,8 +802,8 @@ void StepDirDriverPos::home_handler(byte _num)
   {
     if(_num==0)
     {
-      // мембранный принтер: луч вдоль X, высоту сопла ловит лазер LASER_Z_INDEX
-        if(_laser_end_val[LASER_Z_INDEX]==0)
+      // мембранный принтер: луч вдоль X, высоту сопла ловит лазер LASER_Z_INDEX (отфильтрованное состояние)
+        if(_laser_conf[LASER_Z_INDEX])
         {
           step(0L,X_AXIS);
           step(0L,Y_AXIS);
@@ -782,9 +828,43 @@ void StepDirDriverPos::home_handler(byte _num)
   }
   else _endstop_val[_num] = 0;
 
+  // Fabion: защита от ложных срабатываний при базировании (помехи от моторов на проводах концевиков).
+  // Ось останавливается, только если концевик держится сработавшим непрерывно HOME_DEBOUNCE_MS мс.
+  static uint32_t trig_since[AXIS_NUM] = {0};
+  static bool trig_on[AXIS_NUM] = {false};
+  const uint32_t HOME_DEBOUNCE_MS = 25;
+  const uint32_t now = millis();
+  if(_endstop_val[_num]!=1) trig_on[_num] = false;
+  else if(!trig_on[_num]) { trig_on[_num] = true; trig_since[_num] = now; }
+
+  // Fabion: захват шприца — остановка по концевику штока (тот же антидребезг) или по основному концевику
+  static uint32_t syr_since[AXIS_NUM] = {0};
+  static bool syr_on[AXIS_NUM] = {false};
+  if(is_e_motor(_num))
+  {
+    int k = 0;                       // шприц 0..2 = порядковый номер мотора среди E_MOTORS_MASK
+    for(byte i=0; i<_num; i++) if(is_e_motor(i)) k++;
+    if(_syr_end_val[k] != syr_end_trig_level) syr_on[_num] = false;
+    else if(!syr_on[_num]) { syr_on[_num] = true; syr_since[_num] = now; }
+
+    if(_homing_syr[_num])
+    {
+      const bool syr_hit  = syr_on[_num]  && (uint32_t)(now - syr_since[_num])  >= HOME_DEBOUNCE_MS;
+      const bool main_hit = trig_on[_num] && (uint32_t)(now - trig_since[_num]) >= HOME_DEBOUNCE_MS;
+      if(syr_hit || main_hit)
+      {
+        _homing_syr[_num] = false;
+        software_endstop_en[_num] = software_endstop_en_prev[_num];
+        step(0L,_num);
+        if(syr_hit && k < SERVO_NUM) servo_counter_work_max[k] = servo_close_pos[k];   // зажать шприц
+      }
+      return;
+    }
+  }
+
   if(!_homing_need[_num]) return;
   
-  if(_endstop_val[_num]==1)
+  if(trig_on[_num] && (uint32_t)(now - trig_since[_num]) >= HOME_DEBOUNCE_MS)
   {
     _homing_need[_num] = false;
     _homed[_num] = true;
@@ -845,6 +925,19 @@ void StepDirDriverPos::set_ring_axes(int z_mask, int e_mask)
   // буфер считает приращения от прошлого кадра — начинаем с текущего положения ведущих
   prev_z = _pos[ring_z_axis];
   prev_e = _pos[ring_e_axis];
+}
+
+// Захват шприца (из Fabion). Каретка поршня (мотор из E_MOTORS_MASK) едет в сторону базирования (+),
+// пока не сработает концевик на каретке (нажат шток, SYR_END). Тогда она останавливается и сервопривод
+// этого шприца закрывается. Если шприца нет, каретка остановится на основном концевике оси, без захвата.
+void  StepDirDriverPos::home_axis_syr_close(byte num)
+{
+  if(!is_e_motor(num)) return;
+  if(!_homing_need[num] && !_homing_syr[num]) software_endstop_en_prev[num] = software_endstop_en[num];
+  _homing_need[num] = false;
+  _homing_syr[num] = true;
+  software_endstop_en[num] = 0;
+  step(home_dir_sdp[num] * 10000000L,num);
 }
 
 //---------------------------- базирование всех осей: сначала Z, затем моторы 0 и 1
@@ -994,7 +1087,46 @@ void StepDirDriverPos::idle()
   if(PIN_OK(LASER_END2_PIN))
   {
     _laser_end_val[1] = READ(LASER_END2_PIN);
+  }
+  // Fabion: фильтр лазеров (поиск сопла и телеметрия). Луч считается перекрытым, только когда он
+  // перекрыт почти непрерывно в течение laser_filter_ms: пока перекрыт, накопитель растёт со скоростью
+  // времени, пока свободен — убывает в 8 раз быстрее (нужно ~90 % времени «перекрыт»). Короткие ложные
+  // срабатывания (короче laser_filter_ms) не проходят ни в поиск, ни на экран.
+  // Отпускание — когда накопитель снова опустился до 0 (≈ laser_filter_ms/8). 0 — без фильтра.
+  {
+    static uint32_t last_us = 0;
+    const uint32_t now_us = micros();
+    uint32_t dt = now_us - last_us;
+    last_us = now_us;
+    if(dt > 5000) dt = 5000;   // после долгой паузы не прыгать
+    const long W = (long)laser_filter_ms * 1000L;
+    for(int b = 0; b < 2; b++)
+    {
+      const bool blocked = (_laser_end_val[b] == laser_blocked_level);
+      if(W <= 0) { _laser_conf[b] = blocked; _laser_acc_us[b] = 0; continue; }
+      long a = _laser_acc_us[b] + (blocked ? (long)dt : -8L * (long)dt);
+      if(a < 0) a = 0;
+      if(a > W) a = W;
+      _laser_acc_us[b] = a;
+      if(a >= W) _laser_conf[b] = true;
+      else if(a == 0) _laser_conf[b] = false;
     }
+  }
+
+  if(PIN_OK(SYR_END1_PIN))
+  {
+    _syr_end_val[0] = READ(SYR_END1_PIN);
+  }
+
+  if(PIN_OK(SYR_END2_PIN))
+  {
+    _syr_end_val[1] = READ(SYR_END2_PIN);
+  }
+
+  if(PIN_OK(SYR_END3_PIN))
+  {
+    _syr_end_val[2] = READ(SYR_END3_PIN);
+  }
   
   #endif
 }

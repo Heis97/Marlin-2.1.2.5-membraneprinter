@@ -34,7 +34,7 @@ void GcodeSuite::M588() {
     if (parser.seen('A')) motors.ring_buf_en = parser.intval('A');
 
     // Мембранный принтер: какие моторы ведёт кольцевой буфер — K<маска Z> L<маска E>
-    // (бит n = мотор n; например K28 L224 — Z 2,3,4 и E 5,6,7). K0 L0 — только моторы 0 и 1.
+    // (бит n = мотор n; например K84 L168 — Z 2,4,6 и E 3,5,7). K0 L0 — только моторы 0 и 1.
     if (parser.seen('K') && parser.seen('L')) motors.set_ring_axes(parser.intval('K'), parser.intval('L'));
 
 }

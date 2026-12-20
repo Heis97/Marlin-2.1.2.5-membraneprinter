@@ -1660,7 +1660,8 @@ void Temperature::mintemp_error(const heater_id_t heater_id) {
 
       if (!bed_timed_out) {
         #if ENABLED(PIDTEMPBED)
-          temp_bed.soft_pwm_amount = WITHIN(temp_bed.celsius, BED_MINTEMP, BED_MAXTEMP) ? (int)get_pid_output_bed() >> 1 : 0;
+          // Fabion: без проверки BED_MINTEMP/BED_MAXTEMP — PID работает при любом показании датчика
+          temp_bed.soft_pwm_amount = (int)get_pid_output_bed() >> 1;
         #else
           // Check if temperature is within the correct band
           if (WITHIN(temp_bed.celsius, BED_MINTEMP, BED_MAXTEMP)) {
@@ -1959,6 +1960,10 @@ const millis_t ms = millis();
   // Handle Hotend Temp Errors, Heating Watch, etc.
  TERN_(HAS_HOTEND, manage_hotends(ms));
 
+  // Fabion: управление нагревом стола (BED OUT, PA1). Раньше этот вызов был внутри
+  // закомментированного блока ниже, поэтому M140 ставил уставку, но мощность на стол не подавалась.
+  TERN_(HAS_HEATED_BED, manage_heated_bed(ms));
+
   /* #if HAS_TEMP_REDUNDANT
     // Make sure measured temperatures are close together
     if (ABS(degRedundantTarget() - degRedundant()) > TEMP_SENSOR_REDUNDANT_MAX_DIFF)
@@ -1971,8 +1976,7 @@ const millis_t ms = millis();
 
   TERN_(FILAMENT_WIDTH_SENSOR, filwidth.update_volumetric());
 
-  // Handle Bed Temp Errors, Heating Watch, etc.
-  TERN_(HAS_HEATED_BED, manage_heated_bed(ms));
+  // Fabion: управление столом перенесено ниже, за пределы закомментированного блока
 
   // Handle Heated Chamber Temp Errors, Heating Watch, etc.
   TERN_(HAS_HEATED_CHAMBER, manage_heated_chamber(ms));
