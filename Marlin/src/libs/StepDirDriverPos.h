@@ -22,7 +22,8 @@ class StepDirDriverPos {
     long control_counter;
     StepDirDriverPos(int* pinStep, int* pinDir, int* pinEn, int* pinStop); // конструктор
     void  control();  // управление, метод должен вызываться регулярно с максимальной частотой коммутации фаз.
-    void  control_servo(byte num);  
+    void  control_servo(byte num);
+    void  servo_pins_late_init();   // после запуска USB: пины серво заново (USB-стек забирает PA9/PA10 под VBUS/ID)  
     void  control(byte num); 
     void  ring_buf_control(); 
     void  home_axis(byte num);

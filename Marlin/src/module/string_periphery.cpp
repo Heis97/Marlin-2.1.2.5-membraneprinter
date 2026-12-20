@@ -162,6 +162,8 @@ void StringPeriphery::init()
     pinMode(FAN2_PIN,OUTPUT);
     pinMode(FAN1_PIN,OUTPUT);
 
+    motors.servo_pins_late_init();   // USB уже запущен — вернуть пины серво (PA9/PA10 на плате 2)
+
     #if ENABLED(MEMBRANE_PRINTER) && NUM_BOARD == 2
     // реле насосов/клапанов при включении — выключены
     WRITE(RELAY_0_PIN,!RELAY_ON_LEVEL);

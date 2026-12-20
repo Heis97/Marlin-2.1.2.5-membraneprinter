@@ -24,6 +24,33 @@ volatile long servo_counter_20ms_max[SERVO_NUM]{2000,2000,2000,2000,2000}; //20m
 
 
 volatile long servo_open_pos[SERVO_NUM]{115,115,115,150,150};
+// Серво прижима стола (3, 4) на плате 2 мембранного принтера — аппаратный ШИМ таймера (TIM1 на PA9/PA10):
+// импульс задаётся с точностью до долей микросекунды и не зависит от загрузки прерывания шагов.
+// Программные импульсы из прерывания дрожат, и цифровые серво (JX DC5821LV) на это дёргаются.
+#if ENABLED(MEMBRANE_PRINTER) && NUM_BOARD == 2
+  #define SERVO_HW 1
+  static HardwareTimer *servo_hw_tim[SERVO_NUM] = {nullptr};
+  static uint32_t servo_hw_ch[SERVO_NUM] = {0};
+  static long servo_hw_applied[SERVO_NUM] = {-1,-1,-1,-1,-1};
+  static void servo_hw_init(byte num, int pin)
+  {
+    PinName pn = digitalPinToPinName(pin);
+    TIM_TypeDef *inst = (TIM_TypeDef*)pinmap_peripheral(pn, PinMap_PWM);
+    if (!inst) return;                                   // у пина нет канала таймера — останется программный импульс
+    uint32_t ch = STM_PIN_CHANNEL(pinmap_function(pn, PinMap_PWM));
+    HardwareTimer *t = nullptr;
+    for (byte i = 0; i < SERVO_NUM; i++)
+      if (servo_hw_tim[i] && servo_hw_tim[i]->getHandle()->Instance == inst) t = servo_hw_tim[i];
+    if (!t) { t = new HardwareTimer(inst); t->setOverflow(20000, MICROSEC_FORMAT); }   // период 20 мс
+    t->setMode(ch, TIMER_OUTPUT_COMPARE_PWM1, pn);
+    t->setCaptureCompare(ch, 0, MICROSEC_COMPARE_FORMAT);  // 0 — импульсов нет, пока шлюз не скомандует
+    t->resume();
+    servo_hw_tim[num] = t; servo_hw_ch[num] = ch; servo_hw_applied[num] = 0;
+  }
+#else
+  #define SERVO_HW 0
+#endif
+
 volatile long servo_close_pos[SERVO_NUM]{136,136,136,150,150};   
 
 
@@ -113,6 +140,7 @@ StepDirDriverPos::StepDirDriverPos (int* pinStep, int* pinDir, int* pinEn, int* 
     // серво прижима стола (3, 4) молчат, пока шлюз не скажет «прижать/отпустить» — без рывка при включении
     servo_counter_work_max[i] = i < 3 ? 120 : 0;
   }
+
 
   #if NUM_BOARD == 1   // лазеры только на плате 1 (у мембранного — PB6/PB7); на плате 2 PB6–PB9 — реле
   // Мембранный принтер: на плате лазеров стоят подтяжки 3,3 кОм к её 5 В — внутреннюю подтяжку
@@ -311,8 +339,32 @@ void  StepDirDriverPos::ring_buf_control()
 
 long control_counter = 0;
 bool servo_counter_work_en[SERVO_NUM] {false,false,false,false,false};
+// Вызывается из string_manager.init() — уже после MYSERIAL1.begin(). При запуске USB (USE_USB_HS_IN_FS) ядро
+// переводит PA9 во вход (VBUS) и PA10 в альтернативную функцию (OTG ID), поэтому выходы серво, настроенные
+// в конструкторе, на этих пинах переставали работать: серво получали «висящий» сигнал и дёргались.
+void  StepDirDriverPos::servo_pins_late_init()
+{
+  for(byte i=0; i<SERVO_NUM; i++)
+    if(PIN_OK(servo_pins[i])) { SET_OUTPUT(servo_pins[i]); WRITE(servo_pins[i],0); }
+  #if SERVO_HW
+    for(byte i=3; i<SERVO_NUM; i++) if(PIN_OK(servo_pins[i])) servo_hw_init(i, servo_pins[i]);
+  #endif
+}
+
 void  StepDirDriverPos::control_servo(byte num)
 {
+  #if SERVO_HW
+    if(servo_hw_tim[num])   // аппаратный ШИМ: только обновить ширину импульса, когда она изменилась (тики по 10 мкс)
+    {
+      long v = servo_counter_work_max[num];
+      if(v != servo_hw_applied[num])
+      {
+        servo_hw_applied[num] = v;
+        servo_hw_tim[num]->setCaptureCompare(servo_hw_ch[num], v > 0 ? (uint32_t)(v * 10) : 0, MICROSEC_COMPARE_FORMAT);
+      }
+      return;
+    }
+  #endif
   if(!PIN_OK(servo_pins[num]) || servo_counter_work_max[num] <= 0) return;   // нет пина или серво ещё не командовали
   servo_counter_20ms[num]++;
   if(servo_counter_20ms[num]>servo_counter_20ms_max[num])
