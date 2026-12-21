@@ -8,7 +8,10 @@ void GcodeSuite::M589() {
     if (parser.seen('X')) 
     {
         // Fabion: базирование всех осей — сначала Z1..Z3, потом X,Y
-        motors.home_all_cartesian(parser.floatval('X'));
+        // Мембранный: K<маска моторов Z> — только эти Z (бит n = мотор n); Q0 — моторы 0/1 не базировать
+        const uint8_t zm = parser.seen('K') ? (uint8_t)parser.intval('K') : (uint8_t)0xFF;
+        const bool    xy = parser.seen('Q') ? parser.intval('Q') != 0 : true;
+        motors.home_all_cartesian(parser.floatval('X'), zm, xy);
     }
     
     if (parser.seen('Y')) 

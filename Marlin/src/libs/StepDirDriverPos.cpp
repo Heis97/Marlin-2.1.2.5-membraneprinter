@@ -1009,12 +1009,16 @@ void  StepDirDriverPos::home_axis_syr_close(byte num)
   step(home_dir_sdp[num] * 10000000L,num);
 }
 
-//---------------------------- базирование всех осей: сначала Z, затем моторы 0 и 1
-void StepDirDriverPos::home_all_cartesian(float div_vel)
+//---------------------------- базирование: сначала Z (из z_mask), затем моторы 0 и 1 (если home_xy)
+// Мембранный: M589 X<делитель> K<маска моторов Z> Q<0|1> — базировать только Z установленных головок
+// и, при Q0, не трогать моторы 0/1 (на плате 2 это стол). Без K и Q — как раньше: все Z, затем 0 и 1.
+void StepDirDriverPos::home_all_cartesian(float div_vel, uint8_t z_mask, bool home_xy)
 {
   step(0L,X_AXIS); step(0L,Y_AXIS);
-  for(byte i=0; i<AXIS_NUM; i++) if(is_z_motor(i)) { setDiv(div_vel,i); home_axis(i); }
-  home_seq_stage = 1;                     // ждём все Z
+  home_seq_xy = home_xy;
+  home_seq_zmask = z_mask & Z_MOTORS_MASK;
+  for(byte i=0; i<AXIS_NUM; i++) if(is_z_motor(i) && (z_mask >> i & 1)) { setDiv(div_vel,i); home_axis(i); }
+  home_seq_stage = 1;                     // ждём выбранные Z
 }
 
 void StepDirDriverPos::home_seq_handler()
@@ -1023,7 +1027,8 @@ void StepDirDriverPos::home_seq_handler()
   {
     for(byte i=0; i<AXIS_NUM; i++) if(is_z_motor(i) && _homing_need[i]) return;
     #ifdef HOME_XY_AFTER_Z
-    byte zl = lowest_bit(Z_MOTORS_MASK);
+    if(!home_seq_xy) { home_seq_stage = 0; return; }
+    byte zl = lowest_bit(home_seq_zmask ? home_seq_zmask : (byte)Z_MOTORS_MASK);
     if(zl != 255) { setDiv(_divider[zl],X_AXIS); setDiv(_divider[zl],Y_AXIS); }
     home_axis(X_AXIS);
     home_axis(Y_AXIS);

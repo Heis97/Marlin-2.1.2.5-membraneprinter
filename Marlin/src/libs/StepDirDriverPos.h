@@ -90,7 +90,10 @@ class StepDirDriverPos {
     volatile long ring_off[AXIS_NUM]{};  // сдвиг мотора относительно ведущего, шаги
 
     // Базирование всех осей (M589 X): сначала Z, затем моторы 0 и 1
-    void  home_all_cartesian(float div_vel);
+    // z_mask — какие моторы Z базировать (0xFF — все из Z_MOTORS_MASK); home_xy — затем моторы 0 и 1
+    void  home_all_cartesian(float div_vel, uint8_t z_mask = 0xFF, bool home_xy = true);
+    volatile bool home_seq_xy = true;
+    volatile uint8_t home_seq_zmask = 0xFF;
     void  home_seq_handler();
     volatile int home_seq_stage = 0;
 
