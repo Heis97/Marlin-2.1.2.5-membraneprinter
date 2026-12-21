@@ -666,7 +666,7 @@
 #define HEATER_5_MAXTEMP 275
 #define HEATER_6_MAXTEMP 275
 #define HEATER_7_MAXTEMP 275
-#define BED_MAXTEMP      900
+#define BED_MAXTEMP      70    // мембранный: стол до 45 °C (пульт); выше 70 °C — аварийное отключение (было 900)
 #define CHAMBER_MAXTEMP  60
 
 /**
@@ -676,7 +676,7 @@
  * a MAXTEMP shutdown! Use these values to forbid temperatures being set too close to MAXTEMP.
  */
 #define HOTEND_OVERSHOOT 15   // (°C) Forbid temperatures over MAXTEMP - OVERSHOOT
-#define BED_OVERSHOOT    100   // (°C) Forbid temperatures over MAXTEMP - OVERSHOOT
+#define BED_OVERSHOOT    10    // (°C) уставка не выше MAXTEMP - OVERSHOOT = 60 °C (было 100)
 #define COOLER_OVERSHOOT  200   // (°C) Forbid temperatures closer than OVERSHOOT
 
 //===========================================================================
@@ -777,7 +777,9 @@
  * When set to any value below 255, enables a form of PWM to the bed that acts like a divider
  * so don't use it unless you are OK with PWM on your bed. (See the comment on enabling PIDTEMPBED)
  */
-#define MAX_BED_POWER 255 // limits duty cycle to bed; 255=full current
+// Мембранный: нагреватель стола 3,6 Ом (на 12 В / 40 Вт) питается от 24 В — при 100 % это ~160 Вт.
+// 60/255 ≈ 23,5 % → в среднем ~38 Вт. Если поставите нагреватель 24 В / 40 Вт (≈14,4 Ом) — верните 255.
+#define MAX_BED_POWER 60 // limits duty cycle to bed; 255=full current
 
 /**
  * PID Bed Heating

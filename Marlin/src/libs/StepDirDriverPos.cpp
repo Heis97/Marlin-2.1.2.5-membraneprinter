@@ -880,14 +880,31 @@ void StepDirDriverPos::home_handler(byte _num)
   }
   else _endstop_val[_num] = 0;
 
-  // Fabion: защита от ложных срабатываний при базировании (помехи от моторов на проводах концевиков).
-  // Ось останавливается, только если концевик держится сработавшим непрерывно HOME_DEBOUNCE_MS мс.
-  static uint32_t trig_since[AXIS_NUM] = {0};
-  static bool trig_on[AXIS_NUM] = {false};
+  // Защита концевика от помех моторов: накопитель времени вместо «непрерывно 25 мс».
+  // Пока концевик показывает 1, накопитель растёт со скоростью реального времени; пока 0 —
+  // убывает в ENDSTOP_LEAK_DIV раз медленнее. Сработал — когда накопилось HOME_DEBOUNCE_MS.
+  // Так короткие провалы 1→0 (нажатый концевик на размыкание, провод держит только слабая
+  // подтяжка, и при движении его сбивают помехи) не сбрасывают отсчёт: сработка будет, если
+  // единиц больше чем 1/(ENDSTOP_LEAK_DIV+1) времени. Ненажатый концевик замкнут на GND,
+  // помехи его почти не трогают — накопитель стоит на нуле. Чистая 1 — сработка через 25 мс, как раньше.
   const uint32_t HOME_DEBOUNCE_MS = 25;
+  const int32_t  ENDSTOP_LEAK_DIV = 4;
+  const int32_t  HOME_DEBOUNCE_Q  = (int32_t)HOME_DEBOUNCE_MS * 1000 * ENDSTOP_LEAK_DIV;  // в 1/4 мкс
+  const uint32_t ENDSTOP_MAX_DT_US = 5000;          // длинная пауза цикла засчитывается не больше 5 мс
+  static int32_t  trig_acc[AXIS_NUM] = {0};
+  static uint32_t trig_last_us[AXIS_NUM] = {0};
   const uint32_t now = millis();
-  if(_endstop_val[_num]!=1) trig_on[_num] = false;
-  else if(!trig_on[_num]) { trig_on[_num] = true; trig_since[_num] = now; }
+  {
+    const uint32_t now_us = micros();
+    uint32_t dt = now_us - trig_last_us[_num];
+    trig_last_us[_num] = now_us;
+    if(dt > ENDSTOP_MAX_DT_US) dt = ENDSTOP_MAX_DT_US;
+    if(_endstop_val[_num]==1) trig_acc[_num] += (int32_t)dt * ENDSTOP_LEAK_DIV;   // накопитель — в 1/4 мкс,
+    else                      trig_acc[_num] -= (int32_t)dt;                      // без деления (dt бывает в единицы мкс)
+    if(trig_acc[_num] < 0) trig_acc[_num] = 0;
+    if(trig_acc[_num] > 2*HOME_DEBOUNCE_Q) trig_acc[_num] = 2*HOME_DEBOUNCE_Q;
+  }
+  const bool trig_hit = trig_acc[_num] >= HOME_DEBOUNCE_Q;
 
   // Fabion: захват шприца — остановка по концевику штока (тот же антидребезг) или по основному концевику
   static uint32_t syr_since[AXIS_NUM] = {0};
@@ -902,7 +919,7 @@ void StepDirDriverPos::home_handler(byte _num)
     if(_homing_syr[_num])
     {
       const bool syr_hit  = syr_on[_num]  && (uint32_t)(now - syr_since[_num])  >= HOME_DEBOUNCE_MS;
-      const bool main_hit = trig_on[_num] && (uint32_t)(now - trig_since[_num]) >= HOME_DEBOUNCE_MS;
+      const bool main_hit = trig_hit;
       if(syr_hit || main_hit)
       {
         _homing_syr[_num] = false;
@@ -916,7 +933,7 @@ void StepDirDriverPos::home_handler(byte _num)
 
   if(!_homing_need[_num]) return;
   
-  if(trig_on[_num] && (uint32_t)(now - trig_since[_num]) >= HOME_DEBOUNCE_MS)
+  if(trig_hit)
   {
     _homing_need[_num] = false;
     _homed[_num] = true;
